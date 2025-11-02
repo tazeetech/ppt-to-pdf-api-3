@@ -50,16 +50,27 @@ def convert():
         file.save(input_path)
         
         try:
-            # Convert using LibreOffice headless mode
+            # Set environment variables for LibreOffice
+            env = os.environ.copy()
+            env['HOME'] = '/tmp'
+            env['LIBREOFFICE_USER_PROFILE'] = '/tmp/lo_profile'
+            env['SAL_USE_VCLPLUGIN'] = 'gen'
+            
+            # Convert using LibreOffice headless mode with improved rendering options
             cmd = [
                 'soffice',
                 '--headless',
+                '--invisible',
+                '--nodefault',
+                '--nolockcheck',
+                '--nologo',
+                '--norestore',
                 '--convert-to', 'pdf',
                 '--outdir', app.config['OUTPUT_FOLDER'],
                 input_path
             ]
             
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
             
             if result.returncode != 0:
                 raise Exception(f"LibreOffice conversion failed: {result.stderr}")
