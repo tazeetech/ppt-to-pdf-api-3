@@ -9,40 +9,37 @@ ENV LIBREOFFICE_USER_PROFILE=/tmp/lo_profile
 # Update package lists
 RUN apt-get update
 
-# Install all system dependencies in a single layer
-# This approach works better on cloud platforms like Render.com
+# Install LibreOffice - this will automatically pull in most dependencies
 RUN apt-get install -y --no-install-recommends \
     libreoffice \
     libreoffice-writer \
     libreoffice-calc \
     libreoffice-impress \
-    libreoffice-java-common \
-    default-jre-headless \
-    fontconfig \
-    fonts-liberation \
-    fonts-dejavu \
-    fonts-dejavu-core \
-    fonts-opensymbol \
-    fonts-urw-base35 \
-    libcairo2 \
-    libgdk-pixbuf2.0-0 \
-    libgl1-mesa-glx \
-    libglib2.0-0 \
-    libgtk-3-0 \
-    libxrender1 \
-    libxext6 \
-    libx11-6 \
-    libxt6 \
-    libxinerama1 \
-    libxrandr2 \
-    libasound2 \
-    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Create LibreOffice user profile directory and refresh font cache
+# Install Java runtime (required for LibreOffice)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    default-jre-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install essential fonts
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    fontconfig \
+    fonts-liberation \
+    fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create LibreOffice user profile directory
 RUN mkdir -p /tmp/lo_profile && \
-    chmod -R 777 /tmp/lo_profile && \
-    fc-cache -f -v || true
+    chmod -R 777 /tmp/lo_profile
+
+# Refresh font cache
+RUN fc-cache -f -v || true
+
+# Verify LibreOffice installation
+RUN soffice --version || (echo "ERROR: LibreOffice not installed correctly" && exit 1)
 
 # Set working directory
 WORKDIR /app
@@ -60,8 +57,7 @@ RUN mkdir -p uploads outputs
 # Expose port
 EXPOSE 5000
 
-# Health check (Render.com handles its own health checks, this is optional)
-# Using port 5000 as default since healthcheck runs before PORT env var is available
+# Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000').read()" || exit 1
 
