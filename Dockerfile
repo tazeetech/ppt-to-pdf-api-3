@@ -1,21 +1,17 @@
-# Use Python 3.10 slim base image
-FROM python:3.10-slim
+# Use Python 3.10 base image (non-slim for better package compatibility on Render.com)
+FROM python:3.10
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LIBREOFFICE_USER_PROFILE=/tmp/lo_profile
 
-# Configure apt to be more resilient and update package lists
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-    ca-certificates \
-    && apt-get clean
+# Update package lists
+RUN apt-get update
 
-# Install all system dependencies
-# Using --fix-missing to handle any package availability issues
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends --fix-missing \
+# Install all system dependencies in a single layer
+# This approach works better on cloud platforms like Render.com
+RUN apt-get install -y --no-install-recommends \
     libreoffice \
     libreoffice-writer \
     libreoffice-calc \
@@ -64,8 +60,9 @@ RUN mkdir -p uploads outputs
 # Expose port
 EXPOSE 5000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+# Health check (Render.com handles its own health checks, this is optional)
+# Using port 5000 as default since healthcheck runs before PORT env var is available
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000').read()" || exit 1
 
 # Run the application
