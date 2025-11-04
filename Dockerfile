@@ -31,15 +31,23 @@ RUN apt-get update && \
     fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-# Create LibreOffice user profile directory
+# Install Xvfb for virtual display (may be needed for headless LibreOffice)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    xvfb \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create LibreOffice user profile directory with proper permissions
 RUN mkdir -p /tmp/lo_profile && \
     chmod -R 777 /tmp/lo_profile
 
 # Refresh font cache
 RUN fc-cache -f -v || true
 
-# Verify LibreOffice installation
-RUN soffice --version || (echo "ERROR: LibreOffice not installed correctly" && exit 1)
+# Verify LibreOffice installation and check path
+RUN soffice --version || (echo "ERROR: LibreOffice not installed correctly" && exit 1) && \
+    which soffice && \
+    echo "LibreOffice found at: $(which soffice)"
 
 # Set working directory
 WORKDIR /app
