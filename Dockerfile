@@ -6,9 +6,16 @@ ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LIBREOFFICE_USER_PROFILE=/tmp/lo_profile
 
-# Install system dependencies including LibreOffice, fonts, and graphics libraries
+# Configure apt to be more resilient and update package lists
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
+    ca-certificates \
+    && apt-get clean
+
+# Install all system dependencies
+# Using --fix-missing to handle any package availability issues
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends --fix-missing \
     libreoffice \
     libreoffice-writer \
     libreoffice-calc \
@@ -19,20 +26,9 @@ RUN apt-get update && \
     fonts-liberation \
     fonts-dejavu \
     fonts-dejavu-core \
-    fonts-dejavu-extra \
-    fonts-noto \
-    fonts-noto-core \
-    fonts-noto-cjk \
-    fonts-noto-cjk-extra \
-    fonts-noto-color-emoji \
-    fonts-noto-extra \
-    fonts-noto-ui-core \
     fonts-opensymbol \
     fonts-urw-base35 \
-    fonts-liberation2 \
-    fonts-linuxlibertine \
     libcairo2 \
-    libcairo2-dev \
     libgdk-pixbuf2.0-0 \
     libgl1-mesa-glx \
     libglib2.0-0 \
@@ -50,7 +46,7 @@ RUN apt-get update && \
 # Create LibreOffice user profile directory and refresh font cache
 RUN mkdir -p /tmp/lo_profile && \
     chmod -R 777 /tmp/lo_profile && \
-    fc-cache -f -v
+    fc-cache -f -v || true
 
 # Set working directory
 WORKDIR /app
@@ -74,5 +70,3 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # Run the application
 CMD ["python", "app.py"]
-
-
