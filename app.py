@@ -4,7 +4,8 @@ import shutil
 import time
 import uuid
 import logging
-from flask import Flask, render_template, request, send_file, jsonify
+import platform
+from flask import Flask, render_template, request, send_file, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
 
 # Configure logging
@@ -54,8 +55,21 @@ def check_libreoffice():
 
 # Find LibreOffice path at startup
 LIBREOFFICE_PATH = check_libreoffice()
+# Determine if xvfb-run should be used (on Linux, if available or explicitly enabled)
+USE_XVFB = os.environ.get('USE_XVFB', 'auto')  # 'auto' | '1' | '0'
+if USE_XVFB == 'auto':
+    is_linux = platform.system() == 'Linux'
+    xvfb_available = shutil.which('xvfb-run') is not None
+    USE_XVFB = is_linux and xvfb_available
+    logger.info(f"Auto-detecting xvfb usage: platform={platform.system()}, xvfb-run available={xvfb_available}, will use xvfb={USE_XVFB}")
+else:
+    USE_XVFB = USE_XVFB == '1'
+    logger.info(f"xvfb usage explicitly set to: {USE_XVFB}")
+
 if not LIBREOFFICE_PATH:
     logger.warning("LibreOffice not found! Conversion will fail.")
+else:
+    logger.info(f"LibreOffice ready. xvfb-run will be used: {USE_XVFB}")
 
 ALLOWED_EXTENSIONS = {'ppt', 'pptx'}
 
@@ -71,13 +85,21 @@ def index():
         logger.warning("LibreOffice is not available - conversions will fail")
     return render_template('index.html')
 
+# Serve assets through /assets to match template paths if needed
+@app.route('/assets/<path:filename>')
+def assets(filename: str):
+    return send_from_directory(os.path.join('static', 'assets'), filename)
+
 @app.route('/health')
 def health():
     """Health check endpoint"""
     status = {
         'status': 'healthy',
         'libreoffice_available': LIBREOFFICE_PATH is not None,
-        'libreoffice_path': LIBREOFFICE_PATH
+        'libreoffice_path': LIBREOFFICE_PATH,
+        'platform': platform.system(),
+        'xvfb_available': shutil.which('xvfb-run') is not None,
+        'use_xvfb': USE_XVFB
     }
     return jsonify(status)
 
@@ -118,8 +140,6 @@ def convert():
             env['LIBREOFFICE_USER_PROFILE'] = '/tmp/lo_profile'
             env['SAL_USE_VCLPLUGIN'] = 'gen'
             env['SAL_DISABLE_OPENCL'] = '1'  # Disable OpenCL for headless
-            # Remove DISPLAY if set - not needed for headless mode
-            env.pop('DISPLAY', None)
             
             # Ensure profile directory exists and has correct permissions
             profile_dir = '/tmp/lo_profile'
@@ -129,8 +149,8 @@ def convert():
             logger.info(f"Converting file: {input_path}")
             logger.info(f"Output directory: {app.config['OUTPUT_FOLDER']}")
             
-            # Convert using LibreOffice headless mode with improved rendering options
-            cmd = [
+            # Build command: prefer xvfb-run on Linux; otherwise run soffice directly
+            base_cmd = [
                 LIBREOFFICE_PATH,
                 '--headless',
                 '--invisible',
@@ -143,6 +163,17 @@ def convert():
                 '--outdir', app.config['OUTPUT_FOLDER'],
                 input_path
             ]
+
+            if USE_XVFB:
+                cmd = [
+                    'xvfb-run',
+                    '-a',  # Auto-servernum
+                    '--server-args=-screen 0 1024x768x24'  # Screen configuration
+                ] + base_cmd
+                logger.info("Using xvfb-run for virtual display (required for headless LibreOffice on Linux)")
+            else:
+                cmd = base_cmd
+                logger.info("Running LibreOffice directly (no virtual display)")
             
             logger.info(f"Running command: {' '.join(cmd)}")
             result = subprocess.run(
