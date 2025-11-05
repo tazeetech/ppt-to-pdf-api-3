@@ -25,29 +25,59 @@ os.makedirs(app.config['OUTPUT_FOLDER'], exist_ok=True)
 def check_libreoffice():
     """Check if LibreOffice is installed and accessible"""
     try:
-        # Try to find soffice in common locations
-        possible_paths = [
-            '/usr/bin/soffice',
-            '/usr/local/bin/soffice',
-            'soffice'  # In PATH
-        ]
+        # Platform-specific paths
+        system = platform.system()
+        possible_paths = []
         
+        if system == 'Windows':
+            # Windows paths
+            possible_paths = [
+                'soffice',  # In PATH
+                'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
+                'C:\\Program Files (x86)\\LibreOffice\\program\\soffice.exe',
+            ]
+        elif system == 'Darwin':  # macOS
+            possible_paths = [
+                'soffice',  # In PATH
+                '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+                '/usr/local/bin/soffice',
+            ]
+        else:  # Linux
+            possible_paths = [
+                '/usr/bin/soffice',
+                '/usr/local/bin/soffice',
+                'soffice',  # In PATH
+            ]
+        
+        # Try each path
         for path in possible_paths:
             try:
-                result = subprocess.run(
-                    [path, '--version'],
-                    capture_output=True,
-                    text=True,
-                    timeout=5
-                )
-                if result.returncode == 0:
-                    logger.info(f"LibreOffice found at: {path}")
-                    logger.info(f"LibreOffice version: {result.stdout.strip()}")
-                    return path
-            except (subprocess.TimeoutExpired, FileNotFoundError, Exception) as e:
+                # On Windows, use .exe extension if not already present
+                if system == 'Windows' and not path.endswith('.exe') and 'soffice' in path:
+                    test_paths = [path, path + '.exe']
+                else:
+                    test_paths = [path]
+                
+                for test_path in test_paths:
+                    try:
+                        result = subprocess.run(
+                            [test_path, '--version'],
+                            capture_output=True,
+                            text=True,
+                            timeout=5,
+                            shell=(system == 'Windows')  # Use shell on Windows
+                        )
+                        if result.returncode == 0:
+                            logger.info(f"LibreOffice found at: {test_path}")
+                            logger.info(f"LibreOffice version: {result.stdout.strip()}")
+                            return test_path
+                    except (subprocess.TimeoutExpired, FileNotFoundError, Exception) as e:
+                        continue
+            except Exception as e:
                 continue
         
-        logger.error("LibreOffice (soffice) not found in any expected location")
+        logger.error(f"LibreOffice (soffice) not found in any expected location for {system}")
+        logger.error("Please install LibreOffice and ensure 'soffice' is in your PATH")
         return None
     except Exception as e:
         logger.error(f"Error checking LibreOffice: {str(e)}")
@@ -136,15 +166,25 @@ def convert():
             
             # Set environment variables for LibreOffice
             env = os.environ.copy()
-            env['HOME'] = '/tmp'
-            env['LIBREOFFICE_USER_PROFILE'] = '/tmp/lo_profile'
+            
+            # Platform-specific temp directory
+            if platform.system() == 'Windows':
+                temp_dir = os.environ.get('TEMP', os.environ.get('TMP', os.path.expanduser('~')))
+                profile_dir = os.path.join(temp_dir, 'lo_profile')
+                env['HOME'] = temp_dir
+            else:
+                temp_dir = '/tmp'
+                profile_dir = '/tmp/lo_profile'
+                env['HOME'] = '/tmp'
+            
+            env['LIBREOFFICE_USER_PROFILE'] = profile_dir
             env['SAL_USE_VCLPLUGIN'] = 'gen'
             env['SAL_DISABLE_OPENCL'] = '1'  # Disable OpenCL for headless
             
             # Ensure profile directory exists and has correct permissions
-            profile_dir = '/tmp/lo_profile'
             os.makedirs(profile_dir, exist_ok=True)
-            os.chmod(profile_dir, 0o777)
+            if platform.system() != 'Windows':  # chmod doesn't work the same on Windows
+                os.chmod(profile_dir, 0o777)
             
             logger.info(f"Converting file: {input_path}")
             logger.info(f"Output directory: {app.config['OUTPUT_FOLDER']}")
@@ -165,9 +205,10 @@ def convert():
             ]
 
             if USE_XVFB:
+                # Use xvfb-run with xauth (now installed in Dockerfile)
                 cmd = [
                     'xvfb-run',
-                    '-a',  # Auto-servernum
+                    '-a',  # Auto-servernum (automatically find free display number)
                     '--server-args=-screen 0 1024x768x24'  # Screen configuration
                 ] + base_cmd
                 logger.info("Using xvfb-run for virtual display (required for headless LibreOffice on Linux)")
@@ -176,13 +217,24 @@ def convert():
                 logger.info("Running LibreOffice directly (no virtual display)")
             
             logger.info(f"Running command: {' '.join(cmd)}")
+            
+            # On Windows, use shell=True for better compatibility
+            use_shell = platform.system() == 'Windows'
+            
+            # Set working directory - use temp directory compatible with platform
+            if platform.system() == 'Windows':
+                work_dir = os.environ.get('TEMP', os.environ.get('TMP', '.'))
+            else:
+                work_dir = '/tmp'
+            
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
                 timeout=120,
                 env=env,
-                cwd='/tmp'
+                cwd=work_dir,
+                shell=use_shell
             )
             
             logger.info(f"LibreOffice return code: {result.returncode}")

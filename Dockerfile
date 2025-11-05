@@ -31,10 +31,11 @@ RUN apt-get update && \
     fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Xvfb for virtual display (may be needed for headless LibreOffice)
+# Install Xvfb and xauth for virtual display (required for headless LibreOffice)
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     xvfb \
+    xauth \
     && rm -rf /var/lib/apt/lists/*
 
 # Create LibreOffice user profile directory with proper permissions
