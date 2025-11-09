@@ -128,6 +128,34 @@ The application handles various error scenarios:
 - **Containerization**: Docker
 - **Language**: Python 3.10
 
+## Deployment on Render.com
+
+This application can be deployed on Render.com. See [RENDER_DEPLOYMENT.md](RENDER_DEPLOYMENT.md) for detailed deployment instructions.
+
+### Quick Render Deployment
+
+1. **Using Docker (Recommended):**
+   - Connect your Git repository to Render
+   - Render will automatically detect the Dockerfile
+   - Set environment variables as described in `RENDER_DEPLOYMENT.md`
+   - Deploy!
+
+2. **Using Buildpacks:**
+   - Connect your Git repository to Render
+   - Set build command: `chmod +x build.sh && ./build.sh && pip install -r requirements.txt`
+   - Set start command: `python app.py`
+   - Set environment variables and deploy
+
+### Health Check
+
+The application includes a health check endpoint at `/health` that reports:
+- Service status
+- LibreOffice availability
+- Platform information
+- xvfb availability
+
+Visit `https://your-app.onrender.com/health` to check the service status.
+
 ## License
 
 MIT License
@@ -135,4 +163,6 @@ MIT License
 ## Support
 
 For issues or questions, please contact the development team.
+
+For Render deployment issues, see [RENDER_DEPLOYMENT.md](RENDER_DEPLOYMENT.md).
 

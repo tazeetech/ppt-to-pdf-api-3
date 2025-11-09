@@ -21,6 +21,15 @@ app.config['OUTPUT_FOLDER'] = 'outputs'
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 os.makedirs(app.config['OUTPUT_FOLDER'], exist_ok=True)
 
+# Ensure LibreOffice profile directory exists
+lo_profile_dir = '/tmp/lo_profile' if platform.system() != 'Windows' else os.path.join(os.environ.get('TEMP', os.environ.get('TMP', os.path.expanduser('~'))), 'lo_profile')
+os.makedirs(lo_profile_dir, exist_ok=True)
+if platform.system() != 'Windows':
+    try:
+        os.chmod(lo_profile_dir, 0o777)
+    except Exception as e:
+        logger.warning(f"Could not set permissions on {lo_profile_dir}: {e}")
+
 # Check if LibreOffice is available
 def check_libreoffice():
     """Check if LibreOffice is installed and accessible"""
@@ -42,12 +51,29 @@ def check_libreoffice():
                 '/Applications/LibreOffice.app/Contents/MacOS/soffice',
                 '/usr/local/bin/soffice',
             ]
-        else:  # Linux
+        else:  # Linux (including Render)
             possible_paths = [
                 '/usr/bin/soffice',
                 '/usr/local/bin/soffice',
                 'soffice',  # In PATH
+                # Also check using which command as fallback
             ]
+        
+        # First, try to find soffice using 'which' command (works on Linux/Unix)
+        if system != 'Windows':
+            try:
+                which_result = subprocess.run(
+                    ['which', 'soffice'],
+                    capture_output=True,
+                    text=True,
+                    timeout=2
+                )
+                if which_result.returncode == 0:
+                    found_path = which_result.stdout.strip()
+                    if found_path and found_path not in possible_paths:
+                        possible_paths.insert(0, found_path)  # Prioritize found path
+            except Exception:
+                pass  # which command failed, continue with manual paths
         
         # Try each path
         for path in possible_paths:
@@ -60,27 +86,45 @@ def check_libreoffice():
                 
                 for test_path in test_paths:
                     try:
+                        # Set a minimal environment for version check
+                        test_env = os.environ.copy()
+                        test_env['SAL_USE_VCLPLUGIN'] = 'gen'
+                        test_env['SAL_DISABLE_OPENCL'] = '1'
+                        
                         result = subprocess.run(
                             [test_path, '--version'],
                             capture_output=True,
                             text=True,
-                            timeout=5,
-                            shell=(system == 'Windows')  # Use shell on Windows
+                            timeout=10,  # Increased timeout for slower systems
+                            shell=(system == 'Windows'),  # Use shell on Windows
+                            env=test_env
                         )
                         if result.returncode == 0:
+                            version_info = result.stdout.strip() or result.stderr.strip()
                             logger.info(f"LibreOffice found at: {test_path}")
-                            logger.info(f"LibreOffice version: {result.stdout.strip()}")
+                            if version_info:
+                                logger.info(f"LibreOffice version: {version_info}")
                             return test_path
-                    except (subprocess.TimeoutExpired, FileNotFoundError, Exception) as e:
+                    except subprocess.TimeoutExpired:
+                        logger.warning(f"Timeout checking LibreOffice at {test_path}")
+                        continue
+                    except FileNotFoundError:
+                        continue
+                    except Exception as e:
+                        logger.debug(f"Error testing {test_path}: {str(e)}")
                         continue
             except Exception as e:
+                logger.debug(f"Error processing path {path}: {str(e)}")
                 continue
         
         logger.error(f"LibreOffice (soffice) not found in any expected location for {system}")
         logger.error("Please install LibreOffice and ensure 'soffice' is in your PATH")
+        logger.error("On Render.com, make sure build.sh installs LibreOffice correctly")
         return None
     except Exception as e:
         logger.error(f"Error checking LibreOffice: {str(e)}")
+        import traceback
+        logger.error(traceback.format_exc())
         return None
 
 # Find LibreOffice path at startup
@@ -180,6 +224,11 @@ def convert():
             env['LIBREOFFICE_USER_PROFILE'] = profile_dir
             env['SAL_USE_VCLPLUGIN'] = 'gen'
             env['SAL_DISABLE_OPENCL'] = '1'  # Disable OpenCL for headless
+            env['SAL_USE_VCLPLUGIN_GEN'] = '1'  # Force generic VCL plugin
+            # Additional environment variables for better headless operation
+            env['DISPLAY'] = ':99'  # Default display for xvfb, ignored if not using xvfb
+            # Disable Java for faster startup (if not needed)
+            env['SAL_DISABLE_OPENCL_COMPILING'] = '1'
             
             # Ensure profile directory exists and has correct permissions
             os.makedirs(profile_dir, exist_ok=True)
@@ -190,6 +239,10 @@ def convert():
             logger.info(f"Output directory: {app.config['OUTPUT_FOLDER']}")
             
             # Build command: prefer xvfb-run on Linux; otherwise run soffice directly
+            # Use absolute path for output directory to avoid any path issues
+            abs_output_dir = os.path.abspath(app.config['OUTPUT_FOLDER'])
+            abs_input_path = os.path.abspath(input_path)
+            
             base_cmd = [
                 LIBREOFFICE_PATH,
                 '--headless',
@@ -200,18 +253,35 @@ def convert():
                 '--norestore',
                 '--nofirststartwizard',
                 '--convert-to', 'pdf',
-                '--outdir', app.config['OUTPUT_FOLDER'],
-                input_path
+                '--outdir', abs_output_dir,
+                abs_input_path
             ]
 
+            # Try to use xvfb if available and enabled, otherwise try direct execution
             if USE_XVFB:
-                # Use xvfb-run with xauth (now installed in Dockerfile)
-                cmd = [
-                    'xvfb-run',
-                    '-a',  # Auto-servernum (automatically find free display number)
-                    '--server-args=-screen 0 1024x768x24'  # Screen configuration
-                ] + base_cmd
-                logger.info("Using xvfb-run for virtual display (required for headless LibreOffice on Linux)")
+                # Use xvfb-run with xauth
+                try:
+                    # Test if xvfb-run is actually available
+                    xvfb_test = subprocess.run(
+                        ['xvfb-run', '--help'],
+                        capture_output=True,
+                        timeout=2
+                    )
+                    if xvfb_test.returncode == 0:
+                        cmd = [
+                            'xvfb-run',
+                            '-a',  # Auto-servernum (automatically find free display number)
+                            '--server-args=-screen 0 1024x768x24 -ac'  # Screen configuration, -ac to disable access control
+                        ] + base_cmd
+                        logger.info("Using xvfb-run for virtual display")
+                    else:
+                        # xvfb-run exists but failed, try direct execution
+                        cmd = base_cmd
+                        logger.warning("xvfb-run test failed, running LibreOffice directly")
+                except (FileNotFoundError, subprocess.TimeoutExpired):
+                    # xvfb-run not available, try direct execution
+                    cmd = base_cmd
+                    logger.warning("xvfb-run not available, running LibreOffice directly (may work on some systems)")
             else:
                 cmd = base_cmd
                 logger.info("Running LibreOffice directly (no virtual display)")
@@ -222,16 +292,17 @@ def convert():
             use_shell = platform.system() == 'Windows'
             
             # Set working directory - use temp directory compatible with platform
-            if platform.system() == 'Windows':
-                work_dir = os.environ.get('TEMP', os.environ.get('TMP', '.'))
-            else:
-                work_dir = '/tmp'
+            # Use the output directory as working directory for better file handling
+            work_dir = abs_output_dir
+            
+            # Increase timeout for large files (5 minutes)
+            conversion_timeout = int(os.environ.get('CONVERSION_TIMEOUT', '300'))
             
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=conversion_timeout,
                 env=env,
                 cwd=work_dir,
                 shell=use_shell

@@ -5,16 +5,17 @@ FROM python:3.10
 ENV PYTHONUNBUFFERED=1
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LIBREOFFICE_USER_PROFILE=/tmp/lo_profile
+ENV SAL_USE_VCLPLUGIN=gen
+ENV SAL_DISABLE_OPENCL=1
+ENV USE_XVFB=auto
 
-# Update package lists
-RUN apt-get update
-
-# Install LibreOffice - this will automatically pull in most dependencies
-RUN apt-get install -y --no-install-recommends \
-    libreoffice \
-    libreoffice-writer \
-    libreoffice-calc \
-    libreoffice-impress \
+# Update package lists and install basic utilities
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    ca-certificates \
+    gnupg \
+    wget \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Java runtime (required for LibreOffice)
@@ -23,19 +24,43 @@ RUN apt-get update && \
     default-jre-headless \
     && rm -rf /var/lib/apt/lists/*
 
+# Install LibreOffice - this will automatically pull in most dependencies
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    libreoffice \
+    libreoffice-writer \
+    libreoffice-calc \
+    libreoffice-impress \
+    libreoffice-java-common \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install essential fonts
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     fontconfig \
     fonts-liberation \
     fonts-dejavu-core \
+    fonts-dejavu \
+    fonts-opensymbol \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Xvfb and xauth for virtual display (required for headless LibreOffice)
+# Install Xvfb and xauth for virtual display (optional but recommended for headless LibreOffice)
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     xvfb \
     xauth \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install additional graphics libraries for better compatibility
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    libcairo2 \
+    libgdk-pixbuf2.0-0 \
+    libgl1-mesa-glx \
+    libglib2.0-0 \
+    libxrender1 \
+    libxext6 \
+    libx11-6 \
     && rm -rf /var/lib/apt/lists/*
 
 # Create LibreOffice user profile directory with proper permissions

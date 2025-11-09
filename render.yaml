@@ -1,0 +1,35 @@
+# Render.com configuration file
+# This configuration tells Render how to build and run your application
+# 
+# NOTE: If using Docker, Render will automatically use the Dockerfile instead of this config.
+# This config is for non-Docker deployments using buildpacks.
+
+services:
+  - type: web
+    name: ppt-to-pdf-converter
+    env: docker  # Use 'docker' to use Dockerfile, or 'python' for buildpacks
+    plan: free  # Options: free, starter, standard, pro. Change as needed.
+    # Uncomment the following if NOT using Docker (using buildpacks instead):
+    # env: python
+    # buildCommand: chmod +x build.sh && ./build.sh && pip install -r requirements.txt
+    # startCommand: python app.py
+    envVars:
+      - key: PYTHONUNBUFFERED
+        value: 1
+      - key: PORT
+        value: 5000
+      - key: LIBREOFFICE_USER_PROFILE
+        value: /tmp/lo_profile
+      - key: SAL_USE_VCLPLUGIN
+        value: gen
+      - key: SAL_DISABLE_OPENCL
+        value: 1
+      - key: USE_XVFB
+        value: auto  # Set to '1' to force xvfb, '0' to disable, 'auto' to detect
+    healthCheckPath: /health
+    # Optional: Add a disk for temporary files (useful for larger files)
+    # disk:
+    #   name: ppt-converter-disk
+    #   mountPath: /tmp
+    #   sizeGB: 1
+
